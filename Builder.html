@@ -1,0 +1,180 @@
+<!doctype html><html lang="en"><head><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta charset="utf-8"><title>BuildRelay</title><style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{background:#111317;color:#eef1f5;font:15px "Segoe UI",sans-serif;padding:22px 26px;display:flex;flex-direction:column}
+header,.bar,.cards,.loghead{display:flex;align-items:center}header{padding-bottom:17px;border-bottom:1px solid #30343c}.icon{background:#adeccf;color:#14392e;border-radius:9px;width:35px;height:35px;text-align:center;font:bold 24px/35px Consolas;margin-right:12px}h1{font-size:19px;font-weight:600;margin:0}.repo{margin-left:auto;color:#a8afb9;font:13px Consolas}
+.bar{margin:21px 0 17px}h2{margin:0;font-size:25px;font-weight:600}.dot{height:9px;width:9px;border-radius:50%;background:#9eb6ff;margin-right:12px}.ok{background:#83e6b5}.failed{background:#ff947c}button{margin-left:auto;background:#acedd0;color:#142c23;font:600 14px "Segoe UI";border:0;border-radius:18px;padding:8px 17px;cursor:pointer}button:hover,button:focus{background:#ccf7e2}button:disabled{background:#292e34;color:#a0a8b1;cursor:default}
+.cards{align-items:stretch;margin-bottom:18px}.card{flex:1;background:#20242a;border:1px solid #333840;border-radius:11px;padding:13px 17px}.card+.card{margin-left:12px}.label{font-size:13px;color:#b6bec8}.version{margin-top:6px;font:600 16px "Segoe UI";word-wrap:break-word}.sha{margin-top:4px;color:#a4d5be;font:13px Consolas;min-height:15px}
+.console{flex:1 1 0%;min-height:75px;display:flex;flex-direction:column;border:1px solid #30363e;border-radius:10px;overflow:hidden;background:#171a1f}.loghead{padding:10px 15px;background:#21252b;font-size:14px;font-weight:600}.loghead span{margin-left:auto;font:12px Consolas;color:#abb3bd}[data-id="output"]{flex:1 1 0%;overflow:auto;margin:0;padding:12px 15px;color:#c4ccd6;font:13px/1.55 Consolas,monospace;white-space:pre-wrap;word-wrap:break-word;-ms-overflow-style:none}
+body{padding:0 27px 23px}header{height:54px;flex-shrink:0;padding:0;position:relative;z-index:3;background:#111317}
+#drag{flex:1;height:100%;display:flex;align-items:center;-ms-user-select:none;user-select:none;cursor:default}
+.repo{margin:0;color:#d6ddd9;font:600 15px "Segoe UI"}.repo b{font-weight:400;color:#707a77;padding:0 5px}
+.win{margin:0 0 0 4px;border-radius:6px;width:40px;height:32px;padding:0;background:transparent;color:#c4cacd;font:20px "Segoe UI";transition:background .15s,color .15s}.win:hover,.win:focus{background:#30363a;color:white}#closeWindow:hover,#closeWindow:focus{background:#ae404a}
+main{flex:1 1 0%;display:flex;flex-direction:column;min-height:0;visibility:hidden}main.ready{visibility:visible}
+body.opening header,body.opening main{display:none}body.opening{overflow:hidden}#splash{position:absolute;top:0;bottom:0;left:0;right:0;z-index:4;background:#111317;display:flex;align-items:center;justify-content:center;transition:opacity .18s ease-out}
+#splash.leave{opacity:0;pointer-events:none}.loadbox{width:76%;max-width:320px;text-align:center}.loadbox h2{font-size:23px}.track{height:4px;background:#29312e;border-radius:4px;margin:19px 0;overflow:hidden}.track i{display:block;height:100%;width:0;background:#9debc9;transition:width .22s ease-out}
+#phase{font:14px "Segoe UI";color:#b2beb9}.dot{animation:pulse 1.5s ease-in-out infinite}.dot.ok,.dot.failed{animation:none}
+button{transition:background .15s,color .15s}button:active{transform:translateY(1px)}
+@keyframes pulse{50%{opacity:.45}}@keyframes enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+[data-id="buildMeter"]{display:none;background:#1c2322;border:1px solid #34413c;border-radius:10px;padding:13px 17px;margin-bottom:16px}
+.meterhead{display:flex;align-items:center}.meterhead strong{font-size:14px}[data-id="clock"]{margin-left:auto;color:#c0cfc8;font:13px Consolas}
+[data-id="buildMeter"] .track{height:5px;margin:9px 0}.moving{width:24%!important;animation:sweep 1.8s ease-in-out infinite}
+[data-id="work"]{font:13px Consolas;color:#aec3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(430%)}}
+.projects{display:flex;flex:1 1 0%;min-height:0}
+.project{display:flex;flex:1 1 0%;flex-direction:column;min-width:0}
+.project+.project{margin-left:20px}.project h3{margin:0 0 6px;font-size:21px}
+.projectStatus{display:flex;align-items:center;min-height:29px;margin-bottom:8px;color:#b9c5c1}
+.card{min-width:0}.meterhead{flex-wrap:wrap}.meterhead strong{margin-right:8px}
+.logbody{position:relative;flex:1 1 0%;min-height:0}
+.logbody pre{position:absolute;top:0;bottom:0;left:0;right:0;width:100%;height:100%;padding-right:24px}
+.rail{display:none;position:absolute;right:2px;top:6px;bottom:6px;width:15px;touch-action:none;-ms-user-select:none;user-select:none}
+.rail:before,.thumb{position:absolute;right:4px;width:6px;border-radius:6px}
+.rail:before{content:"";top:0;bottom:0;background:#20272a}
+.thumb{top:0;background:#52635f;transition:background .14s}
+.rail:hover .thumb,.rail.active .thumb{background:#8dbba8}
+.loadbox{width:88%;max-width:396px;text-align:left}.loadbox h2{font-size:19px}
+.launchRow{margin-top:8px;border-top:1px solid #303a36;padding-top:6px;font-size:13px}
+.launchRow strong{color:#a4d5be;margin-right:10px}.launchRow small{display:block;color:#a9b2b7;font:11px/16px Consolas;margin-top:2px;height:16px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+</style></head><body class="opening"><header><div id="drag"><div class="repo">BuildRelay <b>/</b> Darner + ReVictory-RDNA3</div></div><button class="win" id="minimize" title="Minimize" aria-label="Minimize">&#8722;</button><button class="win" id="closeWindow" title="Close" aria-label="Close">&#215;</button></header>
+<div id="splash"><div class="loadbox"><h2>Preparing builds</h2>
+<div class="launchRow"><strong>Darner</strong><span id="darner-phase">Checking installation</span><small id="darner-detail"></small></div>
+<div class="launchRow"><strong>ReVictory-RDNA3</strong><span id="victory-phase">Checking installation</span><small id="victory-detail"></small></div>
+</div></div><main id="dashboard"><div class="bar"><h2>Builds</h2><button id="retry" disabled>Check both again</button></div>
+<div class="projects"><section class="project" id="darner"></section><section class="project" id="victory"></section></div></main>
+<script id="panelTemplate" type="text/template"><h3 data-id="name"></h3><div class="projectStatus"><span data-id="dot" class="dot"></span><strong data-id="status">Checking installed build</strong></div><div class="cards"><div class="card"><div class="label">Installed build</div><div class="version" data-id="current">Checking...</div><div class="sha" data-id="currentSha"></div></div><div class="card"><div class="label">Latest on main</div><div class="version" data-id="target">Checking...</div><div class="sha" data-id="targetSha"></div></div></div>
+<div data-id="buildMeter"><div class="meterhead"><strong data-id="unitCount">Starting Cargo</strong><span data-id="clock"></span></div><div class="track"><i data-id="buildFill"></i></div><div data-id="work"></div></div>
+<div class="console"><div class="loghead">Build output<span data-id="count">0 lines</span></div><div class="logbody"><pre data-id="output" tabindex="0" aria-label="Build output"></pre><div class="rail" data-id="rail" aria-hidden="true"><i class="thumb" data-id="thumb"></i></div></div></div>
+</script><script>
+var launching=false;
+function beginLaunch(){launching=true;}
+function launchText(key,field,value){
+    if(launching)document.getElementById(key+'-'+field).innerText=value;
+}function finishLaunch(){
+    launching=false;
+
+    document.body.className='';
+    document.getElementById('dashboard').className='ready';
+    panels.darner.follow(); panels.victory.follow();
+    var splash=document.getElementById('splash');
+    splash.className='leave';
+    window.setTimeout(function(){splash.style.display='none';},180);
+}
+function createPanel(key,title){
+    var root=document.getElementById(key);
+    root.innerHTML=document.getElementById('panelTemplate').text;
+    var fields={};
+    var nodes=root.querySelectorAll('[data-id]');
+    for(var i=0;i<nodes.length;i++)fields[nodes[i].getAttribute('data-id')]=nodes[i];
+    fields.name.innerText=title;
+var meterTimer=null,buildTime=0,lastActivity=0,unitDone=0,unitTotal=0;
+function el(id){return fields[id];}
+function duration(ms){var s=Math.floor(ms/1000),m=Math.floor(s/60);return m+'m '+(s%60<10?'0':'')+(s%60)+'s';}
+function clock(){el('clock').innerText=duration(Date.now()-buildTime)+' elapsed  /  last output '+duration(Date.now()-lastActivity)+' ago';}
+function cargoStarted(){
+    buildTime=lastActivity=Date.now();unitDone=unitTotal=0;el('buildMeter').style.display='block';
+    el('unitCount').innerText='Cargo is running';el('work').innerText='Waiting for build progress';
+    el('buildFill').style.width='0%';el('buildFill').className='moving';clock();meterTimer=setInterval(clock,500);followLog();
+}
+function cargoProgress(done,total,active){
+    unitDone=Number(done);unitTotal=Number(total);lastActivity=Date.now();
+    if(unitTotal>0){
+        el('unitCount').innerText=unitDone+' / '+unitTotal+' build units complete';
+        el('buildFill').className='';el('buildFill').style.width=(100*unitDone/unitTotal)+'%';
+    }
+    el('work').innerText=active?'Working on '+active:'Cargo is running';el('work').title=el('work').innerText;clock();
+}
+function cargoEnded(code){
+    clearInterval(meterTimer);meterTimer=null;el('buildFill').className='';
+    el('clock').innerText=duration(Date.now()-buildTime)+' elapsed';
+    if(Number(code)===0){
+        el('unitCount').innerText='Build complete';el('buildFill').style.width='100%';el('work').innerText='Cargo finished successfully';
+    }else{el('unitCount').innerText='Build stopped';el('work').innerText='Cargo exited with code '+code;}
+}
+var lines=0;
+var out=el('output'),rail=el('rail'),thumb=el('thumb'),grab=null;
+function syncThumb(){
+    var range=out.scrollHeight-out.clientHeight;
+    rail.style.display=range>0 && out.clientHeight>0?'block':'none';
+    var track=rail.clientHeight;
+    if(!track)return;
+    var h=Math.min(track,Math.max(28,Math.round(track*out.clientHeight/out.scrollHeight)));
+    thumb.style.height=h+'px';
+    thumb.style.top=Math.round((track-h)*out.scrollTop/range)+'px';
+}
+function dragTo(y){
+    var travel=rail.clientHeight-thumb.offsetHeight;
+    if(travel>0)out.scrollTop=(y-rail.getBoundingClientRect().top-grab)/travel*(out.scrollHeight-out.clientHeight);
+    syncThumb();
+}
+rail.onmousedown=function(e){
+    if(e.button!==0)return;
+    grab=e.target===thumb?e.clientY-thumb.getBoundingClientRect().top:thumb.offsetHeight/2;
+    rail.className='rail active';
+    if(rail.setCapture)rail.setCapture();
+    dragTo(e.clientY);
+    e.preventDefault();
+};
+document.addEventListener('mousemove',function(e){if(grab!==null)dragTo(e.clientY);});
+function stopDrag(){
+    if(grab===null)return;
+    grab=null;rail.className='rail';
+    if(rail.releaseCapture)rail.releaseCapture();
+}
+document.addEventListener('mouseup',stopDrag);
+rail.onlosecapture=stopDrag;
+out.addEventListener('scroll',syncThumb);
+var scrollPending=false;
+function followLog(){
+    if(scrollPending)return;
+    scrollPending=true;
+    window.requestAnimationFrame(function(){
+        scrollPending=false;
+        var out=el('output');
+        if(grab===null)out.scrollTop=out.scrollHeight;
+        syncThumb();
+    });
+}
+window.addEventListener('resize',followLog);
+function appendLine(line){
+    launchText(key,'detail',line.replace(/^> git.exe -c "safe.directory=[^"]+" -c http.sslBackend=openssl /,'git ').replace(/^\s+/,''));
+    if(meterTimer!==null){
+        lastActivity=Date.now();
+        if(/^\s*Compiling /.test(line))el('work').innerText=line.replace(/^\s+/,'');
+    }
+    el('output').appendChild(document.createTextNode(line+'\n'));
+    lines++;
+    el('count').innerText=lines+(lines===1?' line':' lines');
+    followLog();
+}
+function clearLog(){el('buildMeter').style.display='none';el('output').textContent='';lines=0;el('count').innerText='0 lines';followLog();}
+function show(id,value){
+    if(id==='status'){
+        el(id).innerText=value;
+        el('dot').className='dot '+(value==='Update stopped'?'failed':value==='Up to date'||value==='Update installed'?'ok':'');
+        launchText(key,'phase',value);
+        launchText(key,'detail','');
+    }else{
+        var parts=value.split('  /  ');
+        el(id).innerText=parts[0];
+        el(id+'Sha').innerText=parts[1]||'';
+    }
+}
+function reset(){clearLog();show('current','Checking...');show('target','Checking...');show('status','Checking installed build');}
+function failed(){
+    if(el('current').innerText==='Checking...')show('current','Unavailable');
+    if(el('target').innerText==='Checking...')show('target','Unavailable');
+    show('status','Update stopped');
+}
+return {reset:reset,failed:failed,show:show,follow:followLog,appendLine:appendLine,cargoStarted:cargoStarted,cargoProgress:cargoProgress,cargoEnded:cargoEnded};
+}
+var panels={darner:createPanel('darner','Darner'),victory:createPanel('victory','ReVictory-RDNA3')};
+function projectEvent(key,method){panels[key][method].apply(null,Array.prototype.slice.call(arguments,2));}
+</script></body></html>
+
+
+
+
+
+
+
+
+

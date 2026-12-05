@@ -1,0 +1,13 @@
+# BuildRelay shares this folder with two upstream checkouts and local build state.
+# Only the updater's distributable sources belong to this repository.
+/*
+!/.gitignore
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/release.yml
+!/BuildRelay.cs
+!/Builder.html
+!/Build-Updater.ps1
+!/README.md
