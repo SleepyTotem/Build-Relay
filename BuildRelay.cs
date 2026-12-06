@@ -18,10 +18,72 @@ internal sealed class Builder : Form
     readonly string home;
     readonly WebBrowser view = new WebBrowser();
 
-    const int SplashWidth = 452, SplashHeight = 190;
+    const int SplashWidth = 452, SplashHeight = 240;
     readonly TaskCompletionSource<bool> dashboardReady = new TaskCompletionSource<bool>();
     bool opening = true;
     bool busy;
+    readonly System.Collections.Generic.HashSet<string> completed = new System.Collections.Generic.HashSet<string>();
+    const int ProjectCount = 3;
+    int layoutRevision;
+    Size expandedSize;
+    bool nativeCorners;
+    int CornerRadius { get { return nativeCorners ? 8 : 6; } }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int round = 2, noBorder = unchecked((int)0xFFFFFFFE);
+        try {
+            // Windows 11: let DWM draw anti-aliased rounded corners instead of a hard-edged Region.
+            nativeCorners = DwmSetWindowAttribute(Handle, 33, ref round, 4) == 0;
+            if (nativeCorners) DwmSetWindowAttribute(Handle, 34, ref noBorder, 4);
+        } catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
+    }
+
+    void ApplyShape()
+    {
+        if (!nativeCorners) RevealArea(ClientSize.Width, ClientSize.Height, 6);
+        else if (Region != null) Region = null;
+    }
+
+    Rectangle LayoutBounds()
+    {
+        var area = Screen.FromControl(this).WorkingArea;
+        var size = completed.Count == ProjectCount ? new Size(1380, 416) : expandedSize;
+        size.Width = Math.Min(size.Width, area.Width);
+        size.Height = Math.Min(size.Height, area.Height);
+        int x = Left + (Width - size.Width) / 2, y = Top + (Height - size.Height) / 2;
+        return new Rectangle(Math.Max(area.Left, Math.Min(x, area.Right - size.Width)),
+            Math.Max(area.Top, Math.Min(y, area.Bottom - size.Height)), size.Width, size.Height);
+    }
+
+    async void FitDashboard()
+    {
+        int revision = ++layoutRevision;
+        if (opening || WindowState != FormWindowState.Normal) return;
+        var start = Bounds;
+        var end = LayoutBounds();
+        if (start == end) return;
+        await Task.Run(delegate { RunFrames(280, delegate(double t) {
+            if (revision != layoutRevision || WindowState != FormWindowState.Normal) return false;
+            double k = t*t*(3-2*t);
+            Bounds = new Rectangle(start.X + (int)Math.Round((end.X-start.X)*k),
+                start.Y + (int)Math.Round((end.Y-start.Y)*k),
+                start.Width + (int)Math.Round((end.Width-start.Width)*k),
+                start.Height + (int)Math.Round((end.Height-start.Height)*k));
+            return true;
+        }); });
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (!opening && IsHandleCreated && WindowState == FormWindowState.Normal && Width > 12 && Height > 12)
+            ApplyShape();
+    }
 
     static Rectangle Centered(Rectangle area, int width, int height)
     {
@@ -59,10 +121,21 @@ internal sealed class Builder : Form
 
     void AnimateExpansion(Size size)
     {
-        const double frameMs = 1000.0 / 240;
         const double durationMs = 240;
         int startWidth = Math.Min(SplashWidth, size.Width);
         int startHeight = Math.Min(SplashHeight, size.Height);
+        RunFrames(durationMs, delegate(double t) {
+                double eased = 1 - Math.Pow(1 - t, 5);
+                RevealArea(startWidth + (int)Math.Round((size.Width - startWidth) * eased),
+                    startHeight + (int)Math.Round((size.Height - startHeight) * eased),
+                    CornerRadius + (int)Math.Round((20 - CornerRadius) * (1 - eased)));
+            return true;
+        });
+    }
+
+    void RunFrames(double durationMs, Func<double,bool> draw)
+    {
+        const double frameMs = 1000.0 / 300;
         using (var alarm = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset))
         using (var timer = CreateWaitableTimerEx(IntPtr.Zero, null, 2, 0x100002))
         {
@@ -70,12 +143,8 @@ internal sealed class Builder : Form
             var clock = Stopwatch.StartNew();
             bool finished = false;
             Action frame = delegate {
-                double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / durationMs);
-                double eased = 1 - Math.Pow(1 - t, 5);
-                RevealArea(startWidth + (int)Math.Round((size.Width - startWidth) * eased),
-                    startHeight + (int)Math.Round((size.Height - startHeight) * eased),
-                    (int)Math.Round(20 * (1 - eased)));
-                finished = t >= 1;
+                double progress = Math.Min(1, clock.Elapsed.TotalMilliseconds / durationMs);
+                finished = IsDisposed || !draw(progress) || progress >= 1;
             };
             while (!finished) {
                 double elapsed = clock.Elapsed.TotalMilliseconds;
@@ -99,17 +168,28 @@ internal sealed class Builder : Form
     {
         await dashboardReady.Task;
         if (IsDisposed) return;
+        if (completed.Count == ProjectCount) {
+            Bounds = Centered(Screen.FromControl(this).WorkingArea,1380,416);
+            RevealArea(SplashWidth,SplashHeight,20);
+        }
         var size = ClientSize;
         await Task.Run(delegate { AnimateExpansion(size); });
         if (IsDisposed) return;
-        Region = null;
-        MinimumSize = new Size(Math.Min(640, Width), Math.Min(430, Height));
+        ApplyShape();
+        MinimumSize = new Size(Math.Min(640, Width), Math.Min(320, Height));
         opening = false;
         view.Document.InvokeScript("finishLaunch");
+        if (completed.Count != ProjectCount) FitDashboard();
     }
     [STAThread]
     static void Main()
     {
+        // Request hardware rendering before the embedded browser is initialized.
+        try {
+            using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
+                @"Software\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_GPU_RENDERING"))
+                key.SetValue(Path.GetFileName(Application.ExecutablePath), 1, Microsoft.Win32.RegistryValueKind.DWord);
+        } catch (UnauthorizedAccessException) { } catch (System.Security.SecurityException) { }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new Builder());
@@ -134,7 +214,9 @@ internal sealed class Builder : Form
         StartPosition = FormStartPosition.Manual;
         Bounds = Centered(area, Math.Min(1760, area.Width - 24), Math.Min(1100, area.Height - 24));
         RevealArea(SplashWidth, SplashHeight, 20);
+        expandedSize = Size;
         Padding = new Padding(4);
+        ResizeEnd += delegate { ++layoutRevision; if (!(completed.Count == ProjectCount)) expandedSize = Size; };
 
 
         BackColor = Color.FromArgb(17, 19, 23);
@@ -177,6 +259,9 @@ internal sealed class Builder : Form
         if (view.Document == null || view.Document.GetElementById("retry") == null) return;
         view.DocumentCompleted -= Ready;
         view.AllowNavigation = false;
+        bool minimized = false;
+        Resize += delegate { bool restored = minimized && WindowState == FormWindowState.Normal; minimized = WindowState == FormWindowState.Minimized; if (restored) BeginInvoke((Action)FitDashboard); };
+        Element("checksDone").Click += delegate { if (completed.Count == ProjectCount) FitDashboard(); };
         Element("minimize").Click += delegate { WindowState = FormWindowState.Minimized; };
         Element("closeWindow").Click += delegate { Close(); };
         Element("drag").MouseDown += delegate(object sourceElement, HtmlElementEventArgs mouse) {
@@ -198,10 +283,11 @@ internal sealed class Builder : Form
         busy = true;
         Element("retry").Enabled = false;
         try {
-            using (var prepared = new System.Threading.CountdownEvent(2)) {
+            using (var prepared = new System.Threading.CountdownEvent(ProjectCount)) {
             var darner = new BuildJob(this, prepared, home, "darner", "upstream", "https://github.com/tyr0nsur/Darner.git");
             var victory = new BuildJob(this, prepared, home, "victory", "ReVictory-RDNA3", "https://github.com/VGLALALA/ReVictory-RDNA3.git");
-            await Task.WhenAll(Task.Run((Action)darner.Start), Task.Run((Action)victory.Start));
+            var larp = new BuildJob(this, prepared, home, "larp", "larp", "https://github.com/gamingwithhomie/larp.git");
+            await Task.WhenAll(Task.Run((Action)darner.Start), Task.Run((Action)victory.Start), Task.Run((Action)larp.Start));
             }
         } finally { dashboardReady.TrySetResult(true); busy = false; Element("retry").Enabled = true; }
     }
@@ -214,6 +300,12 @@ internal sealed class Builder : Form
             args[1] = method;
             Array.Copy(values, 0, args, 2, values.Length);
             view.Document.InvokeScript("projectEvent", args);
+            if (method == "complete" || method == "reset" || method == "failed") {
+                bool wasCompact = completed.Count == ProjectCount;
+                if (method == "complete") completed.Add(project);
+                else completed.Remove(project);
+                if (wasCompact && completed.Count != ProjectCount) FitDashboard();
+            }
             if (method == "cargoStarted") dashboardReady.TrySetResult(true);
         };
         if (!IsDisposed && IsHandleCreated) Invoke(send);
@@ -226,6 +318,24 @@ internal sealed class BuildJob
     readonly System.Threading.CountdownEvent prepared;
     bool preparationComplete;
     readonly string home, package, source, game, installed, remote;
+    bool IsLarp { get { return package == "larp"; } }
+    string Branch { get { return IsLarp ? "amd-test" : "main"; } }
+
+    void PrepareLarpRuntime()
+    {
+        string bin = Path.GetDirectoryName(installed);
+        string root = Directory.GetParent(bin).FullName;
+        if (Directory.Exists(root) && File.Exists(Path.Combine(root,"configure.cmd")) &&
+            File.Exists(Path.Combine(root,"series-x.cmd")) && File.Exists(Path.Combine(root,"series-s.cmd")) &&
+            Directory.Exists(Path.Combine(bin,"shader-replace")) && Directory.Exists(Path.Combine(bin,"fsr")) &&
+            Directory.Exists(Path.Combine(bin,"dlss")) && Directory.Exists(Path.Combine(bin,"D3D12"))) return;
+        ShowText("status","Preparing AMD FULL runtime");
+        using (var reader = new StreamReader(typeof(BuildJob).Assembly.GetManifestResourceStream("Install-LarpRuntime.ps1"))) {
+            string script = Convert.ToBase64String(Encoding.Unicode.GetBytes(reader.ReadToEnd()));
+            Run("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + script, Directory.GetParent(root).FullName);
+        }
+    }
+
     bool IsDarner { get { return package == "darner"; } }
 
     internal BuildJob(Builder owner, System.Threading.CountdownEvent prepared, string home, string package, string checkout, string remote)
@@ -237,7 +347,7 @@ internal sealed class BuildJob
         this.remote = remote;
         source = Path.Combine(home, checkout);
         game = Path.Combine(Directory.GetParent(home).FullName, "game");
-        installed = Path.Combine(game, package + ".exe");
+        installed = IsLarp ? Path.Combine(Directory.GetParent(home).FullName, @"Larp\bin\larp.exe") : Path.Combine(game, package + ".exe");
     }
 
     internal void Start()
@@ -246,7 +356,7 @@ internal sealed class BuildJob
         try { Update(); }
         catch (Exception e) {
             Write(e.Message);
-            owner.ProjectEvent(package, "failed");
+            owner.ProjectEvent(package, "failed", e.Message);
         } finally { FinishPreparation(); }
     }
 
@@ -261,7 +371,7 @@ internal sealed class BuildJob
     void ShowText(string id, string value) { owner.ProjectEvent(package, "show", id, value); }
     string Run(string exe, string args, string dir, bool capture = true)
     {
-        Write("> " + Path.GetFileName(exe) + " " + args);
+        Write(exe == "powershell.exe" ? "Preparing official Larp Windows AMD FULL package" : "> " + Path.GetFileName(exe) + " " + args);
         var info = new ProcessStartInfo(exe, args) {
             WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
@@ -298,7 +408,7 @@ internal sealed class BuildJob
             p.StandardInput.Close();
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
-            if (args == "--version" || args.Contains("inspect \"")) {
+            if (args == "--help" || args == "--version" || args.Contains("inspect \"")) {
                 if (!p.WaitForExit(15000)) {
                     p.Kill();
                     p.WaitForExit();
@@ -309,7 +419,12 @@ internal sealed class BuildJob
             if (building) owner.ProjectEvent(package, "cargoEnded", p.ExitCode);
             if (p.ExitCode != 0) throw new IOException(Path.GetFileName(exe) + " exited with code " + p.ExitCode + ". See the output above.");
         }
-        return result.ToString().Trim();
+        string output = result.ToString().Trim();
+        if (args == "--version") {
+            var versionLine = Regex.Match(output, @"(?im)^" + Regex.Escape(package) + @"[ \t]+\S[^\r\n]*\r?$");
+            if (versionLine.Success) return versionLine.Value.TrimEnd();
+        }
+        return output;
     }
 
     static string Hash(string file)
@@ -323,9 +438,12 @@ internal sealed class BuildJob
     {
         string folder = Path.GetDirectoryName(path);
         string reported = Run(path, "--version", folder);
-        if (reported != expectedVersion)
+        if (!Regex.IsMatch(reported, @"(?i)^" + Regex.Escape(package) + @"[ \t]+\S[^\r\n]*\z"))
+            throw new IOException("Unexpected " + package + " version output: " + reported);
+        if (expectedVersion != null && reported != expectedVersion)
             throw new IOException("Expected " + expectedVersion + ", received " + reported + " from " + path);
-        string inspection = Run(path, (IsDarner ? "--language en " : "") + "inspect \"" + path + "\"", folder);
+        string language = Regex.IsMatch(Run(path, "--help", folder), @"(?m)^\s*(?:-\w,\s*)?--language(?:[ =\t]|$)") ? "--language en " : "";
+        string inspection = Run(path, language + "inspect \"" + path + "\"", folder);
         if (!Regex.IsMatch(inspection, @"(?m)^kind\s+exe\s*$") ||
             !Regex.IsMatch(inspection, @"(?m)^entry rva\s+0x0*[1-9a-fA-F][0-9a-fA-F]*\s*$"))
             throw new IOException("Could not verify its executable image: " + path);
@@ -337,16 +455,17 @@ internal sealed class BuildJob
     void Update()
     {
         Directory.CreateDirectory(home);
-        using (var guard = new FileStream(Path.Combine(home, IsDarner ? "builder.lock" : "victory.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+        using (var guard = new FileStream(Path.Combine(home, IsDarner ? "builder.lock" : package + ".lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
         {
             if (!Directory.Exists(game)) throw new DirectoryNotFoundException("Game directory missing: " + game);
-            string state = Path.Combine(home, IsDarner ? "installed.txt" : "victory-installed.txt");
+            string state = Path.Combine(home, IsDarner ? "installed.txt" : package + "-installed.txt");
             string[] record = File.Exists(state) ? File.ReadAllLines(state) : new string[0];
+            if (IsLarp) PrepareLarpRuntime();
             string oldHash = File.Exists(installed) ? Hash(installed) : "";
             bool tracked = oldHash.Length > 0 && (record.Length == 2 || record.Length == 3) && record[1] == oldHash && Regex.IsMatch(record[0], "^[0-9a-f]{40}$");
             string version = "Version unavailable";
             if (oldHash.Length > 0) {
-                try { version = Run(installed, "--version", game); }
+                try { version = Run(installed, "--version", Path.GetDirectoryName(installed)); }
                 catch (Exception e) { Write(e.Message); }
             }
             string previous = oldHash.Length == 0 ? "Missing" : version + "  /  " + (tracked ? record[0].Substring(0,12) : "commit unknown");
@@ -354,41 +473,42 @@ internal sealed class BuildJob
             Write("Install path: " + installed);
             if (oldHash.Length > 0) Write("Installed SHA-256: " + oldHash);
 
-            ShowText("status", "Checking source checkout");
-            if (!Directory.Exists(Path.Combine(source, ".git")))
-                Run("git.exe", "-c http.sslBackend=openssl clone --progress --branch main --depth 1 " + remote + " " + Path.GetFileName(source), home);
-            if (Git("status --porcelain").Length != 0)
-                throw new IOException("Local source edits found in upstream. Save or commit them before updating.");
-            ShowText("status", "Fetching latest commit");
-            Git("fetch --progress --depth 1 --no-tags " + remote + " refs/heads/main");
-            ShowText("status", "Comparing build versions");
-            string commit = Git("rev-parse FETCH_HEAD");
-            if (!Regex.IsMatch(commit, "^[0-9a-f]{40}$")) throw new IOException("Unexpected Git commit identifier.");
-            Git("checkout --detach " + commit);
-            string manifest = File.ReadAllText(Path.Combine(source, IsDarner ? "Cargo.toml" : @"apps\victory\Cargo.toml"));
-            string section = IsDarner ? "workspace.package" : "package";
-            var match = Regex.Match(manifest, "(?ms)^\\[" + Regex.Escape(section) + "\\]\\s*$(?:(?!^\\[).)*?^version\\s*=\\s*\"([^\"]+)\"");
-            string latest = (match.Success ? package + " " + match.Groups[1].Value + "  /  " : "") + commit.Substring(0,12);
-            ShowText("target", latest);
-            Git("log -1 --format=fuller");
-            if (!match.Success) throw new IOException("Could not read the release version from Cargo.toml.");
-            string expectedVersion = package + " " + match.Groups[1].Value;
-            string output = Path.Combine(source, @"target\x86_64-pc-windows-msvc\release", package + ".exe");
+            string branchRef = "refs/heads/" + Branch;
+            ShowText("status", "Checking latest commit");
+            string advertised = Run("git.exe", "-c http.sslBackend=openssl ls-remote --exit-code --refs " + remote + " " + branchRef, home);
+            var head = Regex.Match(advertised, @"^([0-9a-f]{40})\s+" + Regex.Escape(branchRef) + @"\z");
+            if (!head.Success) throw new IOException("Unexpected branch response from Git.");
+            string commit = head.Groups[1].Value;
             const string verified = "release-x64-verified-v1";
             bool verifiedCommit = record.Length == 3 && record[2] == verified && record[0] == commit;
-            bool validOutput = verifiedCommit && File.Exists(output) && Hash(output) == record[1];
-            ShowText("status", "Verifying release executable");
-            if (validOutput && tracked) {
+            string latest = (tracked && verifiedCommit ? version : package) + "  /  " + commit.Substring(0,12);
+            ShowText("target", latest);
+            if (verifiedCommit && tracked) {
+                ShowText("status", "Verifying installed executable");
                 try {
-                    VerifyExecutable(installed, expectedVersion);
-                    Write("Verified the installed executable against the release build and commit " + commit + ".");
-                    ShowText("status", "Up to date");
+                    string current = VerifyExecutable(installed, null) + "  /  " + commit.Substring(0,12);
+                    owner.ProjectEvent(package, "complete", "Up to date", current, oldHash);
                     return;
-                } catch (Exception e) {
+                } catch (IOException e) {
                     Write("Installed verification failed: " + e.Message);
-                    validOutput = false;
                 }
             }
+            ShowText("status", "Checking source checkout");
+            if (!Directory.Exists(Path.Combine(source, ".git")))
+                Run("git.exe", "-c http.sslBackend=openssl clone --progress --branch " + Branch + " --depth 1 " + remote + " " + Path.GetFileName(source), home);
+            if (Git("status --porcelain").Length != 0)
+                throw new IOException("Local source edits found in " + source + ". Save or commit them before updating.");
+            if (Git("rev-parse HEAD") != commit) {
+                ShowText("status", "Fetching latest commit");
+                Git("fetch --progress --depth 1 --no-tags " + remote + " " + branchRef);
+                commit = Git("rev-parse FETCH_HEAD");
+                if (!Regex.IsMatch(commit, "^[0-9a-f]{40}$")) throw new IOException("Unexpected Git commit identifier.");
+                Git("checkout --detach " + commit);
+                ShowText("target", package + "  /  " + commit.Substring(0,12));
+            }
+            string output = Path.Combine(source, @"target\x86_64-pc-windows-msvc\release", package + ".exe");
+            bool validOutput = !tracked && record.Length == 3 && record[2] == verified && record[0] == commit &&
+                File.Exists(output) && Hash(output) == record[1];
             if (!validOutput) {
                 Write("A verified release artifact for this commit is required. Rebuilding the release package.");
                 ShowText("status", "Fetching build dependencies");
@@ -403,38 +523,28 @@ internal sealed class BuildJob
                 Run("cargo.exe", "build --offline" + options, source, false);
             }
             ShowText("status", "Verifying release executable");
-            string built = VerifyExecutable(output, expectedVersion);
+            string built = VerifyExecutable(output, null);
+            latest = built + "  /  " + commit.Substring(0,12);
+            ShowText("target", latest);
             string digest = Hash(output);
             ShowText("status", "Installing build");
-            string stage = Path.Combine(game, package + "-" + Guid.NewGuid().ToString("N") + ".exe");
+            string stage = Path.Combine(Path.GetDirectoryName(installed), package + "-" + Guid.NewGuid().ToString("N") + ".exe");
             string receipt = state + ".tmp";
             try {
                 File.Copy(output, stage);
                 if (Hash(stage) != digest) throw new IOException("The copied executable failed verification.");
                 if ((File.Exists(installed) ? Hash(installed) : "") != oldHash)
                     throw new IOException("The installed executable changed during the build. Check again.");
-                VerifyExecutable(stage, expectedVersion);
+                VerifyExecutable(stage, built);
                 File.WriteAllLines(receipt, new[] {commit, digest, verified});
                 if (File.Exists(installed)) File.Replace(stage, installed, installed + ".bak");
                 else File.Move(stage, installed);
                 if (File.Exists(state)) File.Replace(receipt, state, null);
                 else File.Move(receipt, state);
             } finally { File.Delete(stage); File.Delete(receipt); }
-            ShowText("current", built + "  /  " + commit.Substring(0,12));
+
             Write("Updated from " + previous + " to " + latest + ". SHA-256: " + digest);
-            ShowText("status", "Update installed");
+            owner.ProjectEvent(package, "complete", "Build complete", built + "  /  " + commit.Substring(0,12), digest);
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
