@@ -23,7 +23,7 @@ internal sealed class Builder : Form
     bool opening = true;
     bool busy;
     readonly System.Collections.Generic.HashSet<string> completed = new System.Collections.Generic.HashSet<string>();
-    const int ProjectCount = 3;
+    const int ProjectCount = 2;
     int layoutRevision;
     Size expandedSize;
     bool nativeCorners;
@@ -285,9 +285,8 @@ internal sealed class Builder : Form
         try {
             using (var prepared = new System.Threading.CountdownEvent(ProjectCount)) {
             var darner = new BuildJob(this, prepared, home, "darner", "upstream", "https://github.com/tyr0nsur/Darner.git");
-            var victory = new BuildJob(this, prepared, home, "victory", "ReVictory-RDNA3", "https://github.com/VGLALALA/ReVictory-RDNA3.git");
             var larp = new BuildJob(this, prepared, home, "larp", "larp", "https://github.com/gamingwithhomie/larp.git");
-            await Task.WhenAll(Task.Run((Action)darner.Start), Task.Run((Action)victory.Start), Task.Run((Action)larp.Start));
+            await Task.WhenAll(Task.Run((Action)darner.Start), Task.Run((Action)larp.Start));
             }
         } finally { dashboardReady.TrySetResult(true); busy = false; Element("retry").Enabled = true; }
     }
