@@ -62,10 +62,10 @@ button.win:active{background:#4c5759;transform:none}button#closeWindow:active{ba
 .tickClip{width:100%;height:100%;overflow:hidden;animation:tickReveal .235s .135s linear both}.burst svg{animation:tickCounter .235s .135s linear both;display:block;width:100%;height:100%}
 @keyframes tickReveal{from{transform:translateX(-75%)}to{transform:translateX(0)}}
 @keyframes tickCounter{from{transform:translateX(75%)}to{transform:translateX(0)}}
-</style></head><body class="opening"><header><div id="drag"><div class="repo">BuildRelay <b>/</b> Darner + Larp AMD</div></div><button class="win" id="minimize" title="Minimize" aria-label="Minimize"></button><button class="win" id="closeWindow" title="Close" aria-label="Close"></button></header>
+</style></head><body class="opening"><header><div id="drag"><div class="repo">BuildRelay <b>/</b> Darner + LarpCity AMD</div></div><button class="win" id="minimize" title="Minimize" aria-label="Minimize"></button><button class="win" id="closeWindow" title="Close" aria-label="Close"></button></header>
 <div id="splash"><div class="loadbox"><h2>Preparing builds</h2>
 <div class="launchRow"><strong>Darner</strong><span id="darner-phase">Checking installation</span><small id="darner-detail"></small></div>
-<div class="launchRow"><strong>Larp AMD</strong><span id="larp-phase">Checking installation</span><small id="larp-detail"></small></div></div></div><main id="dashboard"><span hidden id="checksDone"></span><div class="bar"><button id="retry" disabled>Check all again</button></div>
+<div class="launchRow"><strong>LarpCity AMD</strong><span id="larp-phase">Checking installation</span><small id="larp-detail"></small></div></div></div><main id="dashboard"><span hidden id="checksDone"></span><div class="bar"><button id="retry" disabled>Check all again</button></div>
 <div class="projects"><section class="project" id="darner"></section><section class="project" id="larp"></section></div></main>
 <script id="panelTemplate" type="text/template"><h3 data-id="name"></h3><div class="projectStatus"><span data-id="dot" class="dot"></span><strong data-id="status">Checking installed build</strong></div><div class="buildSummary"><div class="cards"><div class="card"><div class="label" data-id="currentLabel">Current build</div><div class="version" data-id="current">Checking...</div><div class="sha" data-id="currentSha"></div></div><div class="card"><div class="label"><span data-id="targetLabel">Latest on main</span></div><div class="version" data-id="target">Checking...</div><div class="sha" data-id="targetSha"></div></div></div><div class="digest"><span class="label">Executable SHA-256</span><span data-id="digest"></span></div></div>
 <div data-id="buildMeter"><div class="meterhead"><strong data-id="unitCount">Starting Cargo</strong><span data-id="clock"></span></div><div class="track"><i data-id="buildFill"></i></div><div data-id="work"></div></div>
@@ -94,7 +94,7 @@ function createPanel(key,title){
     var nodes=root.querySelectorAll('[data-id]');
     for(var i=0;i<nodes.length;i++)fields[nodes[i].getAttribute('data-id')]=nodes[i];
     fields.name.innerText=title;
-    if(key==='larp')fields.targetLabel.innerText='Latest on amd-test';
+    if(key==='larp')fields.targetLabel.innerText='Latest AMD commit';
 var meterTimer=null,buildTime=0,lastActivity=0,unitDone=0,unitTotal=0;
 function el(id){return fields[id];}
 function duration(ms){var s=Math.floor(ms/1000),m=Math.floor(s/60);return m+'m '+(s%60<10?'0':'')+(s%60)+'s';}
@@ -177,6 +177,7 @@ function appendLine(line){
 }
 function clearLog(){el('buildMeter').style.display='none';el('output').textContent='';lines=0;el('count').innerText='0 lines';followLog();}
 function show(id,value){
+    if(id==='targetLabel'){el(id).innerText=value;return;}
     if(id==='status'){
         el(id).innerText=value;
         el('dot').className='dot '+(value==='Update stopped'?'failed':value==='Up to date'||value==='Build complete'?'ok':'');
@@ -260,6 +261,6 @@ function failed(reason){
 }
 return {startCheck:startCheck,complete:complete,reset:reset,failed:failed,show:show,follow:followLog,appendLine:appendLine,cargoStarted:cargoStarted,cargoProgress:cargoProgress,cargoEnded:cargoEnded};
 }
-var panels={darner:createPanel('darner','Darner'),larp:createPanel('larp','Larp AMD')};
+var panels={darner:createPanel('darner','Darner'),larp:createPanel('larp','LarpCity AMD')};
 function projectEvent(key,method){panels[key][method].apply(null,Array.prototype.slice.call(arguments,2));}
 </script></body></html>

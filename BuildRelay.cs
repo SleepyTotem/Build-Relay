@@ -285,7 +285,7 @@ internal sealed class Builder : Form
         try {
             using (var prepared = new System.Threading.CountdownEvent(ProjectCount)) {
             var darner = new BuildJob(this, prepared, home, "darner", "upstream", "https://github.com/tyr0nsur/Darner.git");
-            var larp = new BuildJob(this, prepared, home, "larp", "larp", "https://github.com/gamingwithhomie/larp.git");
+            var larp = new BuildJob(this, prepared, home, "larp", "larpcity-larp", "https://github.com/larpcity/larp.git");
             await Task.WhenAll(Task.Run((Action)darner.Start), Task.Run((Action)larp.Start));
             }
         } finally { dashboardReady.TrySetResult(true); busy = false; Element("retry").Enabled = true; }
@@ -318,17 +318,16 @@ internal sealed class BuildJob
     bool preparationComplete;
     readonly string home, package, source, game, installed, remote;
     bool IsLarp { get { return package == "larp"; } }
-    string Branch { get { return IsLarp ? "amd-test" : "main"; } }
 
     void PrepareLarpRuntime()
     {
         string bin = Path.GetDirectoryName(installed);
         string root = Directory.GetParent(bin).FullName;
-        if (Directory.Exists(root) && File.Exists(Path.Combine(root,"configure.cmd")) &&
+        if (Directory.Exists(root) && File.Exists(Path.Combine(root,"configure.cmd")) && File.Exists(Path.Combine(bin,"launch.ps1")) &&
             File.Exists(Path.Combine(root,"series-x.cmd")) && File.Exists(Path.Combine(root,"series-s.cmd")) &&
             Directory.Exists(Path.Combine(bin,"shader-replace")) && Directory.Exists(Path.Combine(bin,"fsr")) &&
             Directory.Exists(Path.Combine(bin,"dlss")) && Directory.Exists(Path.Combine(bin,"D3D12"))) return;
-        ShowText("status","Preparing AMD FULL runtime");
+        ShowText("status","Preparing LarpCity AMD runtime");
         using (var reader = new StreamReader(typeof(BuildJob).Assembly.GetManifestResourceStream("Install-LarpRuntime.ps1"))) {
             string script = Convert.ToBase64String(Encoding.Unicode.GetBytes(reader.ReadToEnd()));
             Run("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + script, Directory.GetParent(root).FullName);
@@ -346,7 +345,7 @@ internal sealed class BuildJob
         this.remote = remote;
         source = Path.Combine(home, checkout);
         game = Path.Combine(Directory.GetParent(home).FullName, "game");
-        installed = IsLarp ? Path.Combine(Directory.GetParent(home).FullName, @"Larp\bin\larp.exe") : Path.Combine(game, package + ".exe");
+        installed = IsLarp ? Path.Combine(Directory.GetParent(home).FullName, @"LarpCity\bin\larp.exe") : Path.Combine(game, package + ".exe");
     }
 
     internal void Start()
@@ -370,7 +369,7 @@ internal sealed class BuildJob
     void ShowText(string id, string value) { owner.ProjectEvent(package, "show", id, value); }
     string Run(string exe, string args, string dir, bool capture = true)
     {
-        Write(exe == "powershell.exe" ? "Preparing official Larp Windows AMD FULL package" : "> " + Path.GetFileName(exe) + " " + args);
+        Write(exe == "powershell.exe" ? "Preparing larpcity/larp Windows runtime" : "> " + Path.GetFileName(exe) + " " + args);
         var info = new ProcessStartInfo(exe, args) {
             WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
@@ -472,13 +471,17 @@ internal sealed class BuildJob
             Write("Install path: " + installed);
             if (oldHash.Length > 0) Write("Installed SHA-256: " + oldHash);
 
-            string branchRef = "refs/heads/" + Branch;
             ShowText("status", "Checking latest commit");
-            string advertised = Run("git.exe", "-c http.sslBackend=openssl ls-remote --exit-code --refs " + remote + " " + branchRef, home);
-            var head = Regex.Match(advertised, @"^([0-9a-f]{40})\s+" + Regex.Escape(branchRef) + @"\z");
-            if (!head.Success) throw new IOException("Unexpected branch response from Git.");
+            string selector = IsLarp ? "refs/heads/release/amd-v*" : "refs/heads/main";
+            string advertised = Run("git.exe", "-c http.sslBackend=openssl ls-remote --exit-code --refs --sort=-version:refname " + remote + " " + selector, home);
+            string branchPattern = IsLarp ? @"release/amd-v[0-9]+\.[0-9]+\.[0-9]+" : "main";
+            var head = Regex.Match(advertised, @"(?m)^([0-9a-f]{40})[ \t]+refs/heads/(" + branchPattern + @")\r?$");
+            if (!head.Success) throw new IOException("No matching upstream branch found for " + selector);
             string commit = head.Groups[1].Value;
-            const string verified = "release-x64-verified-v1";
+            string branch = head.Groups[2].Value;
+            string branchRef = "refs/heads/" + branch;
+            if (IsLarp) ShowText("targetLabel", "Latest on " + branch);
+            string verified = IsLarp ? "larpcity/larp:release-x64-verified-v1" : "release-x64-verified-v1";
             bool verifiedCommit = record.Length == 3 && record[2] == verified && record[0] == commit;
             string latest = (tracked && verifiedCommit ? version : package) + "  /  " + commit.Substring(0,12);
             ShowText("target", latest);
@@ -494,7 +497,7 @@ internal sealed class BuildJob
             }
             ShowText("status", "Checking source checkout");
             if (!Directory.Exists(Path.Combine(source, ".git")))
-                Run("git.exe", "-c http.sslBackend=openssl clone --progress --branch " + Branch + " --depth 1 " + remote + " " + Path.GetFileName(source), home);
+                Run("git.exe", "-c http.sslBackend=openssl clone --progress --branch " + branch + " --depth 1 " + remote + " " + Path.GetFileName(source), home);
             if (Git("status --porcelain").Length != 0)
                 throw new IOException("Local source edits found in " + source + ". Save or commit them before updating.");
             if (Git("rev-parse HEAD") != commit) {
